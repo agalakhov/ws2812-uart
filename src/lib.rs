@@ -69,14 +69,14 @@ where
 
     fn send_byte(&mut self, mut byte: u8) -> Result<(), <UART as Write<u8>>::Error> {
         for _ in 0..4 {
-            let bits = 0b_0000_1000
+            let bits = 0b_0001_0000
                 | if (byte & 0b_10_00_0000) != 0 {
-                    0b_1110_0000
+                    0b_0000_0011
                 } else {
                     0
                 }
                 | if (byte & 0b_01_00_0000) != 0 {
-                    0b_0000_1111
+                    0b_0110_0000
                 } else {
                     0
                 };
