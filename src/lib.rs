@@ -46,9 +46,9 @@ impl EncodeColor for RGB8 {
 
 impl EncodeColor for RGBW<u8> {
     type Bytes = [u8; 4];
-        fn encode(self) -> Self::Bytes {
-            [self.g, self.r, self.b, self.a.0]
-        }
+    fn encode(self) -> Self::Bytes {
+        [self.g, self.r, self.b, self.a.0]
+    }
 }
 
 pub struct Ws2812<UART, DEV = device::Ws2812> {
