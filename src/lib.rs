@@ -10,10 +10,7 @@
 #![no_std]
 
 use core::marker::PhantomData;
-use embedded_hal as hal;
-use hal::serial::Write;
-use nb::block;
-use smart_leds_trait::{SmartLedsWrite, RGB8, RGBW};
+use smart_leds_trait::{RGB8, RGBW};
 
 pub mod device {
     pub struct Ws2812;
@@ -56,56 +53,115 @@ pub struct Ws2812<UART, DEV = device::Ws2812> {
     _device: PhantomData<DEV>,
 }
 
-impl<UART, DEV> Ws2812<UART, DEV>
-where
-    UART: Write<u8>,
-{
+/// Encode byte as four bytes.
+fn encode_byte(mut byte: u8) -> [u8; 4] {
+    let mut res = [0; 4];
+    for i in 0..4 {
+        res[i] = !(0b_0001_0000
+            | if (byte & 0b_10_00_0000) != 0 {
+                0b_0000_0011
+            } else {
+                0
+            }
+            | if (byte & 0b_01_00_0000) != 0 {
+                0b_0110_0000
+            } else {
+                0
+            });
+        byte <<= 2;
+    }
+    res
+}
+
+impl<UART, DEV> Ws2812<UART, DEV> {
+    /// Construct smart LED output from an UART instance.
     pub fn new(uart: UART) -> Self {
         Self {
             uart,
             _device: PhantomData,
         }
     }
+}
 
-    fn send_byte(&mut self, mut byte: u8) -> Result<(), <UART as Write<u8>>::Error> {
-        for _ in 0..4 {
-            let bits = 0b_0001_0000
-                | if (byte & 0b_10_00_0000) != 0 {
-                    0b_0000_0011
-                } else {
-                    0
-                }
-                | if (byte & 0b_01_00_0000) != 0 {
-                    0b_0110_0000
-                } else {
-                    0
-                };
-            block!(self.uart.write(!bits))?;
-            byte <<= 2;
+#[cfg(feature = "blocking")]
+mod blocking {
+    use super::{device, encode_byte, EncodeColor, Ws2812};
+    use embedded_io::{ErrorType as BlockingErrorType, Write as BlockingWrite};
+    use smart_leds_trait::SmartLedsWrite;
+
+    impl<UART, DEV> Ws2812<UART, DEV>
+    where
+        UART: BlockingWrite,
+    {
+        fn send_byte(&mut self, byte: u8) -> Result<(), <UART as BlockingErrorType>::Error> {
+            let bytes = encode_byte(byte);
+            self.uart.write_all(&bytes)
         }
-        Ok(())
+    }
+
+    impl<UART, DEV> SmartLedsWrite for Ws2812<UART, DEV>
+    where
+        UART: BlockingWrite,
+        DEV: device::Ws2812Like,
+    {
+        type Error = <UART as BlockingErrorType>::Error;
+        type Color = DEV::Color;
+
+        fn write<T, I>(&mut self, iterator: T) -> Result<(), Self::Error>
+        where
+            T: IntoIterator<Item = I>,
+            I: Into<Self::Color>,
+        {
+            for item in iterator {
+                let color = item.into();
+                for byte in color.encode() {
+                    self.send_byte(byte)?;
+                }
+            }
+            Ok(())
+        }
     }
 }
 
-impl<UART, DEV> SmartLedsWrite for Ws2812<UART, DEV>
-where
-    UART: Write<u8>,
-    DEV: device::Ws2812Like,
-{
-    type Error = <UART as Write<u8>>::Error;
-    type Color = DEV::Color;
+#[cfg(feature = "async")]
+mod asyncs {
+    use super::{device, encode_byte, EncodeColor, Ws2812};
+    use embedded_io_async::{ErrorType as AsyncErrorType, Write as AsyncWrite};
+    use smart_leds_trait::SmartLedsWriteAsync;
 
-    fn write<T, I>(&mut self, iterator: T) -> Result<(), Self::Error>
+    impl<UART, DEV> Ws2812<UART, DEV>
     where
-        T: Iterator<Item = I>,
-        I: Into<Self::Color>,
+        UART: AsyncWrite,
     {
-        for item in iterator {
-            let color = item.into();
-            for byte in color.encode() {
-                self.send_byte(byte)?;
-            }
+        async fn send_byte_async(
+            &mut self,
+            byte: u8,
+        ) -> Result<(), <UART as AsyncErrorType>::Error> {
+            let bytes = encode_byte(byte);
+            self.uart.write_all(&bytes).await
         }
-        Ok(())
+    }
+
+    impl<UART, DEV> SmartLedsWriteAsync for Ws2812<UART, DEV>
+    where
+        UART: AsyncWrite,
+        DEV: device::Ws2812Like,
+    {
+        type Error = <UART as AsyncErrorType>::Error;
+        type Color = DEV::Color;
+
+        async fn write<T, I>(&mut self, iterator: T) -> Result<(), Self::Error>
+        where
+            T: IntoIterator<Item = I>,
+            I: Into<Self::Color>,
+        {
+            for item in iterator {
+                let color = item.into();
+                for byte in color.encode() {
+                    self.send_byte_async(byte).await?;
+                }
+            }
+            Ok(())
+        }
     }
 }
