@@ -7,6 +7,7 @@ edition = "2021"
 keywords = ["smart-leds", "ws2812"]
 categories = ["embedded", "no-std", "hardware-support"]
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/agalakhov/ws2812-uart"
 
 [features]
 default = ["blocking", "async"]
